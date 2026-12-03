@@ -155,7 +155,7 @@ def apply_gsea(mol_set, params, annotated, feat=None,
 def kstest(df, clusterid, cfield='ChemRICHClusters', pfield='pvalue',
           alpha=0.05):
     clmember = df[cfield]==clusterid
-    pvalmembers = df.loc[clmember, pfield]
+    pvalmembers = df.loc[clmember, pfield].dropna()
     if sum(pvalmembers<alpha) > 1:
         pres = stats.kstest(pvalmembers, 'uniform', alternative = 'greater')
         return pres[1]
@@ -307,7 +307,7 @@ def label_point(x, y, val, ax):
 def impact_plot(clusterdf, chemrich, cfield='ChemRICHClusters',
                 nfield='CompoundName', scaling_factor=20, top=0,
                 xshift=0.3, yshift=0.3, outdir='', filename='',
-                use_order=False, fig_title=''):
+                use_order=False, fig_title='', pfield='adjustedpvalue'):
     """ Impact plot
     Parameters
     ----------
@@ -327,6 +327,8 @@ def impact_plot(clusterdf, chemrich, cfield='ChemRICHClusters',
        file name
     fig_title : str
        Figure title
+    pfield : str
+       Column label for p-values used to filter, rank, and scale clusters
     Returns
     -------
     impact_plot : pdf
@@ -340,16 +342,16 @@ def impact_plot(clusterdf, chemrich, cfield='ChemRICHClusters',
 
     clusterdf['Compounds'] = Compounds
 
-    clustdf = clusterdf[clusterdf['pvalues'] != 1 ]
+    clustdf = clusterdf[clusterdf[pfield] != 1 ]
     if not len(clustdf):
         raise ValueError("No significantly different class found!")
-    clustdf_alt_impact = clustdf[(clustdf['pvalues'] < 0.05) &
+    clustdf_alt_impact = clustdf[(clustdf[pfield] < 0.05) &
                                   (clustdf['csize'] > 1) &
                                   (clustdf['alteredMetabolites'] > 1)]
 
     clustdf_alt_impact.sort_values(['xlogp'], inplace=True)
     clustdf_alt_impact['order'] = range(clustdf_alt_impact.shape[0])
-    clustdf_alt_impact['logPval'] = [-np.log(x) for x in clustdf_alt_impact['pvalues']]
+    clustdf_alt_impact['logPval'] = [-np.log(x) for x in clustdf_alt_impact[pfield]]
 
     cmap = {obsv_id:clustdf_alt_impact.loc[obsv_id, "upratio"] for obsv_id in clustdf_alt_impact.index}
 
@@ -360,7 +362,7 @@ def impact_plot(clusterdf, chemrich, cfield='ChemRICHClusters',
                         cmap=ListedColormap(clist))
 
     if top!=0:
-        clustdf_alt_impact = clustdf_alt_impact.sort_values('pvalues').head(top)
+        clustdf_alt_impact = clustdf_alt_impact.sort_values(pfield).head(top)
     #s = [scaling_factor*n for n in clustdf_alt_impact["logPval"]]
     s = [scaling_factor*n for n in clustdf_alt_impact["csize"]]
 
@@ -449,7 +451,10 @@ def get_impact_plot(ctabsel, params, cfield, nfield, method,
     if not os.path.exists(outdir):
         os.makedirs(outdir)
 
-    ctabsel.fillna(0, inplace=True)
+    statcols = ['pval', 'cpval', 'fchange'] + [c for c in ctabsel.columns if c.endswith('_foldchange')]
+    ctabsel = ctabsel.copy()
+    ctabsel[[c for c in ctabsel.columns if c not in statcols]] = \
+        ctabsel[[c for c in ctabsel.columns if c not in statcols]].fillna(0)
     cls = params['comparison']['classes']
     if cls=='all' or len(cls.split(','))>2:
         clnames = ctabsel.columns[ctabsel.columns.str.contains('_foldchange')]
@@ -640,7 +645,10 @@ def get_ont_graph(ctabsel, params, cfield, nfield, method,
     if not os.path.exists(outdir):
         os.makedirs(outdir)
 
-    ctabsel.fillna(0, inplace=True)
+    statcols = ['pval', 'cpval', 'fchange'] + [c for c in ctabsel.columns if c.endswith('_foldchange')]
+    ctabsel = ctabsel.copy()
+    ctabsel[[c for c in ctabsel.columns if c not in statcols]] = \
+        ctabsel[[c for c in ctabsel.columns if c not in statcols]].fillna(0)
     cls = params['comparison']['classes']
     if cls=='all' or len(cls.split(','))>2:
         clnames = ctabsel.columns[ctabsel.columns.str.contains('_foldchange')]

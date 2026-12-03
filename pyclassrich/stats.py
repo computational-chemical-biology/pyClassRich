@@ -37,6 +37,14 @@ def _safe_ttest(a, b):
     except ZeroDivisionError:
         return np.nan, 1.0
 
+def _bh_adjust(pvals):
+    p = np.asarray(pvals, dtype=float)
+    adjusted = np.full(p.shape, np.nan)
+    mask = ~np.isnan(p)
+    if mask.any():
+        adjusted[mask] = multipletests(p[mask], method='fdr_bh')[1]
+    return adjusted
+
 def multi_class(data, cn, fnames, method):
     if len(data.groupby(cn)) <= 2:
         raise Exception('ANOVA requires a secondary index with three or more values')
@@ -189,7 +197,7 @@ def univariate(annotation, tabgnps, params,
         ttest = feat2[fnames].apply(lambda a: _safe_ttest(a[idx0], a[idx1])).T
         ttest.columns = ['statistic', 'pvalue']
         pvals = ttest['pvalue']
-        pcor = multipletests(pvals, method='fdr_bh')[1]
+        pcor = _bh_adjust(pvals)
     elif params['comparison']['test']=='wilcox':
         cs = params['comparison']['classes'].split(',')
         cn = params['comparison']['field']
@@ -198,7 +206,7 @@ def univariate(annotation, tabgnps, params,
         tkruskal = feat2[fnames].apply(lambda a: stats.kruskal(a[idx0], a[idx1])).T
         tkruskal.columns = ['statistic', 'pvalue']
         pvals = tkruskal['pvalue']
-        pcor = multipletests(pvals, method='fdr_bh')[1]
+        pcor = _bh_adjust(pvals)
     elif params['comparison']['test']=='anova':
         cn = params['comparison']['field']
         if params['comparison']['classes']=='all':
@@ -209,7 +217,7 @@ def univariate(annotation, tabgnps, params,
         feat3 = feat2[feat2[cn].isin(cs)]
         tanova = multi_class(feat3, cn, fnames, 'anova')
         pvals = tanova['pvalue']
-        pcor = multipletests(pvals, method='fdr_bh')[1]
+        pcor = _bh_adjust(pvals)
     elif params['comparison']['test']=='kruskal':
         cn = params['comparison']['field']
         if params['comparison']['classes']=='all':
@@ -220,7 +228,7 @@ def univariate(annotation, tabgnps, params,
         feat3 = feat2[feat2[cn].isin(cs)]
         tkruskal = multi_class(feat3, cn, fnames, 'kruskal')
         pvals = tkruskal['pvalue']
-        pcor = multipletests(pvals, method='fdr_bh')[1]
+        pcor = _bh_adjust(pvals)
 
     # Warning merge changes the order of
     # features ids
@@ -255,9 +263,14 @@ def univariate(annotation, tabgnps, params,
             plot_volcano(vdf, palette, mode='pdf',
                          filename=os.path.join(input_dir, 'ggplot_volcano.pdf'))
         ctabsel.sort_values(['row ID'], inplace=True)
-        ctabsel['fchange'] = fchange.tolist()
-        ctabsel['pval'] =  pvals.tolist()
-        ctabsel['cpval'] = pcor.tolist()
+        stats = pd.DataFrame(index=pd.Index(fnames, dtype=str))
+        stats['fchange'] = np.asarray(fchange)
+        stats['pval'] = np.asarray(pvals)
+        stats['cpval'] = np.asarray(pcor)
+        stats = stats[~stats.index.duplicated(keep='first')]
+        rowkey = ctabsel['row ID'].astype(str)
+        for col in stats.columns:
+            ctabsel[col] = rowkey.map(stats[col])
     else:
         fchlist = []
         for fch in range(len(cs)):
@@ -290,12 +303,16 @@ def univariate(annotation, tabgnps, params,
             plot_volcano(vdf, palette, mode='pdf',
                          filename=os.path.join(input_dir, 'ggplot_volcano.pdf'))
         ctabsel.sort_values(['row ID'], inplace=True)
-        ctabsel['fchange'] = mxfchange.tolist()
-        ctabsel['pval'] =  pvals.tolist()
-        ctabsel['cpval'] = pcor.tolist()
-        # Check here
-        fchange.reset_index(drop=True, inplace=True)
-        ctabsel = pd.concat([ctabsel, fchange], axis=1)
+        stats = pd.DataFrame(index=pd.Index(fnames, dtype=str))
+        stats['fchange'] = np.asarray(mxfchange)
+        stats['pval'] = np.asarray(pvals)
+        stats['cpval'] = np.asarray(pcor)
+        for col in fchange.columns:
+            stats[col] = np.asarray(fchange[col])
+        stats = stats[~stats.index.duplicated(keep='first')]
+        rowkey = ctabsel['row ID'].astype(str)
+        for col in stats.columns:
+            ctabsel[col] = rowkey.map(stats[col])
 
     if filename!='':
         doutput = os.path.join(input_dir, filename)
